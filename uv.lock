@@ -396,7 +396,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arize-phoenix-client", marker = "extra == 'phoenix-trace'", specifier = ">=2,<4" },
+    { name = "arize-phoenix-client", marker = "extra == 'phoenix-trace'", specifier = ">=2,<6" },
     { name = "evalglass", extras = ["hosted"], marker = "extra == 'all'" },
     { name = "evalglass", extras = ["langfuse-trace"], marker = "extra == 'traces'" },
     { name = "evalglass", extras = ["langsmith-trace"], marker = "extra == 'traces'" },
