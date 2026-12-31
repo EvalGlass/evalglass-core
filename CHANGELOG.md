@@ -5,6 +5,17 @@ All notable changes to EvalGlass are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, the public API and
 plugin surface may still change.
 
+## [Unreleased]
+
+### Fixed
+
+- **Langfuse observation import works on the supported SDK.** The opt-in `langfuse-trace` connector
+  called a method that `langfuse` 4.x does not have, so traces listing bare observation IDs always
+  fell back to one trace-level unit. They now import as observation-level units.
+- **A partly read trace no longer reads as complete.** Observations that cannot be read, or
+  that exceed the per-read ceiling, now surface a diagnostic and mark the source `partial`. Failed
+  calls also count toward that ceiling.
+
 ## [0.2.2] - 2026-08-20 (pre-alpha)
 
 Plugin-storefront alignment — no runtime, public-contract, authority, or verdict-behaviour change:

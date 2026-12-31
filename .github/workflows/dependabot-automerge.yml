@@ -1,7 +1,9 @@
 name: Dependabot auto-merge
 
-# Enable squash auto-merge for Dependabot PRs that bump non-major versions.
-# Major bumps still require human review (and likely an ADR per CLAUDE.md §8).
+# Enable squash auto-merge for Dependabot PRs that are known minor or patch bumps.
+# Everything else requires human review: major bumps (likely an ADR per CLAUDE.md
+# §8), and updates with no reported type. Widening a range in pyproject.toml
+# (`<5` to `<6`) reports no type, yet can admit a new major version.
 #
 # `main` requires zero approving reviews, so auto-merge lands the PR once the
 # required checks pass — no self-approval step is needed, and the repository
@@ -32,8 +34,10 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Enable auto-merge (non-major)
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+      - name: Enable auto-merge (minor and patch only)
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-minor' ||
+          steps.meta.outputs.update-type == 'version-update:semver-patch'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,3 +51,15 @@ jobs:
           DEP_NAMES: ${{ steps.meta.outputs.dependency-names }}
         run: |
           gh pr comment "$PR_URL" --body "Major version bump detected ($DEP_NAMES). Per CLAUDE.md §8, this needs human review and likely an ADR. Not auto-merging."
+
+      - name: Note updates of unknown type require human review
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          steps.meta.outputs.update-type != 'version-update:semver-minor' &&
+          steps.meta.outputs.update-type != 'version-update:semver-patch'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEP_NAMES: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          gh pr comment "$PR_URL" --body "No update type reported ($DEP_NAMES). A widened version range can admit a new major version, and CI does not install the optional connector SDKs, so this needs human review. Not auto-merging."
