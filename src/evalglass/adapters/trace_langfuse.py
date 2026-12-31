@@ -55,8 +55,10 @@ class LangfuseTraceSource(BaseTraceConnector):
         :attr:`_MAX_HYDRATED_OBSERVATIONS` bare IDs are hydrated into observation objects (via
         :meth:`_hydrate_observations`, the live/injected seam) and replace the IDs, so the trace
         maps to observation-level spans instead. A trace whose IDs are only partially hydrated keeps
-        hydrated observations (the source reads partial); a trace with no hydration falls back as
-        before. Runs after the egress gate, so every hydration call is already policy-checked.
+        its hydrated observations plus the IDs still missing, so the mapping reports the shortfall
+        and the source reads partial; a trace with no hydration falls back as before. The budget is
+        charged per attempted call, so failing calls count toward the ceiling too. Runs after the
+        egress gate, so every hydration call is already policy-checked.
         """
         if not isinstance(payload, Mapping) or not isinstance(payload.get("data"), list):
             return payload
@@ -64,11 +66,14 @@ class LangfuseTraceSource(BaseTraceConnector):
         traces: list[Any] = []
         changed = False
         for trace in payload["data"]:
-            bare_ids = _bare_observation_ids(trace)[:budget] if budget > 0 else []
+            all_ids = _bare_observation_ids(trace)
+            bare_ids = all_ids[:budget]
             hydrated = self._hydrate_observations(trace.get("id"), bare_ids) if bare_ids else []
+            budget -= len(bare_ids)
             if hydrated:
-                budget -= len(bare_ids)
-                traces.append({**trace, "observations": hydrated})
+                hydrated_ids = {obs.get("id") for obs in hydrated}
+                missing = [obs_id for obs_id in all_ids if obs_id not in hydrated_ids]
+                traces.append({**trace, "observations": [*hydrated, *missing]})
                 changed = True
             else:
                 traces.append(trace)
@@ -95,7 +100,8 @@ class LangfuseTraceSource(BaseTraceConnector):
         out: list[Mapping[str, Any]] = []
         for obs_id in observation_ids:
             try:
-                obj = _one_plain(client.api.observations.get(obs_id))
+                # In langfuse 4.x the single-observation read is on the legacy v1 client only.
+                obj = _one_plain(client.api.legacy.observations_v1.get(obs_id))
             except Exception:  # noqa: S112  # nosec B112 - per-observation fault is a partial
                 continue
             if isinstance(obj, Mapping):
@@ -150,15 +156,20 @@ class LangfuseTraceSource(BaseTraceConnector):
                 trace_meta["trace_name"] = trace["name"]
             if isinstance(trace.get("sessionId"), str):
                 trace_meta["session_id"] = trace["sessionId"]
-            observations = trace.get("observations")
-            full_obs = (
-                [o for o in observations if isinstance(o, Mapping)]
-                if isinstance(observations, list)
-                else []
-            )
+            raw_obs = trace.get("observations")
+            observations: list[Any] = raw_obs if isinstance(raw_obs, list) else []
+            full_obs = [o for o in observations if isinstance(o, Mapping)]
             if full_obs:
                 for obs in full_obs:
                     spans.append(self._observation_span(trace_id, obs, trace_meta))
+                missing = len(observations) - len(full_obs)
+                if missing:
+                    diagnostics.append(
+                        self._malformed(
+                            f"trace {trace_id!r}: {missing} of {len(observations)} observations "
+                            "could not be read"
+                        )
+                    )
             elif trace.get("output") is not None:
                 spans.append(self._trace_span(trace_id, trace, trace_meta))
             else:
